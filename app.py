@@ -207,26 +207,48 @@ def render_junction_monitoring():
             try:
                 video_path = load_uploaded_video(uploaded)
                 cap = open_video(video_path)
-                ret, frame = read_frame(cap)
-                release_video(cap)
-                if not ret or frame is None:
-                    st.error("Could not read frame from video.")
-                    return
-                detections = detect_vehicles(frame, model)
                 tracker = initialize_tracker()
-                detections, _ = track_detections(detections, frame, tracker)
-                annotated = draw_detection_boxes(frame, detections)
-                annotated_rgb = cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB)
-                st.image(annotated_rgb, caption=f"Detected {len(detections)} vehicles", use_container_width=True)
+                frame_placeholder = st.empty()
+                progress = st.progress(0, text="Analysing video frames...")
 
-                total = count_vehicles(detections)
-                cats = count_by_category(detections)
+                total_frames = max(1, meta.get("frame_count", 30))
+                sample_step = max(1, total_frames // 8)
+                seen_ids: set[int] = set()
+                last_cats = {name: 0 for name in config.SUPPORTED_VEHICLE_CATEGORIES}
+                last_count = 0
+                idx = 0
+
+                while True:
+                    ret, frame = read_frame(cap)
+                    if not ret or frame is None:
+                        break
+                    if idx % sample_step == 0:
+                        detections = detect_vehicles(frame, model)
+                        detections, _ = track_detections(detections, frame, tracker)
+                        for d in detections:
+                            if d.get("vehicle_id") is not None:
+                                seen_ids.add(d["vehicle_id"])
+                        last_cats = count_by_category(detections)
+                        last_count = count_vehicles(detections)
+                        annotated = draw_detection_boxes(frame, detections)
+                        annotated_rgb = cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB)
+                        frame_placeholder.image(
+                            annotated_rgb,
+                            caption=f"Frame {idx} — {last_count} vehicles detected",
+                            use_container_width=True,
+                        )
+                        progress.progress(min(1.0, (idx + 1) / total_frames), text=f"Processed frame {idx}/{total_frames}")
+                    idx += 1
+
+                release_video(cap)
+                progress.empty()
+                final_count = len(seen_ids) if seen_ids else last_count
                 st.session_state["latest_snapshot"] = generate_traffic_summary(
-                    total_count=total,
-                    categories=cats,
+                    total_count=final_count,
+                    categories=last_cats,
                     source_type="UPLOADED",
                 )
-                st.success(f"Detection complete: {total} vehicles found. Dashboard updated.")
+                st.success(f"Running video analysis complete: {final_count} unique tracked vehicles. Dashboard updated.")
             except Exception as exc:
                 st.error(f"Video processing failed safely: {exc}")
             finally:
