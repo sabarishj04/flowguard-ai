@@ -14,8 +14,8 @@ import config
 from modules.video_input import validate_video, load_uploaded_video, get_video_metadata
 from modules.video_processor import open_video, read_frame, release_video
 from modules.vehicle_detection import load_detection_model, detect_vehicles, draw_detection_boxes
-from modules.vehicle_tracking import initialize_tracker, track_detections
-from modules.vehicle_counting import count_vehicles, count_by_category, estimate_queue_length
+from modules.vehicle_tracking import initialize_tracker, track_detections, get_active_tracks
+from modules.vehicle_counting import count_vehicles, count_by_category, estimate_queue_length, count_directional_crossings
 from modules.emergency_intelligence import detect_emergency_vehicles, generate_emergency_priority_alert
 from modules.traffic_analytics import generate_traffic_summary, calculate_traffic_density
 from modules.agent_orchestrator import generate_final_decision
@@ -227,26 +227,41 @@ def render_overview():
         st.plotly_chart(build_category_chart(data["vehicle_categories"]), use_container_width=True)
 
 
-def _run_yolo_on_video(video_path: str, total_frames: int, source_type: str = "UPLOADED"):
-    """Run multi-frame YOLO + tracking + report generation on any local video path."""
+def _run_yolo_on_video(
+    video_path: str,
+    total_frames: int,
+    orig_fps: float = 25.0,
+    target_fps_choice: str = "10 FPS",
+    source_type: str = "UPLOADED",
+):
+    """Run timestamp-aware YOLO + persistent tracking + directional line-crossing."""
     model = get_cached_yolo_model()
     if model is None:
         st.error("YOLO model unavailable. Ensure `ultralytics` is installed.")
         return
 
     cap = open_video(video_path)
-    tracker = initialize_tracker()
+    tracker = initialize_tracker(max_distance=75.0, max_age=8)
     frame_placeholder = st.empty()
     progress = st.progress(0, text="Analysing video frames...")
 
     total_frames = max(1, total_frames)
-    sample_step = max(1, min(5, total_frames // 15))
+    orig_fps = max(1.0, float(orig_fps or 25.0))
+    if target_fps_choice == "Original FPS":
+        sample_step = 1
+    else:
+        target_fps = float(target_fps_choice.split()[0])
+        sample_step = max(1, round(orig_fps / target_fps))
+
     seen_ids: set[int] = set()
+    crossed_ids: set[int] = set()
     unique_vehicles: dict[int, str] = {}
     last_cats = {name: 0 for name in config.SUPPORTED_VEHICLE_CATEGORIES}
-    last_count = 0
+    total_detections = 0
+    dups_prevented = 0
     idx = 0
     processed_count = 0
+    line_y = None
 
     conf_thresh = st.session_state.get("conf_threshold", 0.20)
     t_start = time.perf_counter()
@@ -254,9 +269,15 @@ def _run_yolo_on_video(video_path: str, total_frames: int, source_type: str = "U
         ret, frame = read_frame(cap)
         if not ret or frame is None or processed_count >= 45:
             break
+        if line_y is None:
+            line_y = int(frame.shape[0] * 0.6)
         if idx % sample_step == 0:
             detections = detect_vehicles(frame, model, conf_threshold=conf_thresh)
+            total_detections += len(detections)
             detections, _ = track_detections(detections, frame, tracker)
+            _, step_dups = count_directional_crossings(detections, tracker.prev_objects, line_y, crossed_ids, "down")
+            dups_prevented += step_dups
+
             emg = detect_emergency_vehicles(detections)
             if emg:
                 st.warning(f"Emergency Vehicle Alert: {generate_emergency_priority_alert(emg)['proposed_action']}")
@@ -269,17 +290,24 @@ def _run_yolo_on_video(video_path: str, total_frames: int, source_type: str = "U
             for cls_name in unique_vehicles.values():
                 if cls_name in last_cats:
                     last_cats[cls_name] += 1
-            last_count = count_vehicles(detections)
-            annotated = draw_detection_boxes(frame, detections)
+
+            annotated = draw_detection_boxes(
+                frame,
+                detections,
+                trajectories=tracker.trajectories,
+                counting_line_y=line_y,
+                counted_ids=crossed_ids,
+            )
             annotated_rgb = cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB)
+            video_ts = round(idx / orig_fps, 2)
             frame_placeholder.image(
                 annotated_rgb,
-                caption=f"Frame {idx} — {last_count} vehicles detected (Slow-Mo Accuracy Mode)",
+                caption=f"Frame {idx} (t={video_ts}s) | Active Tracks: {len(get_active_tracks(tracker))} | Line-Crossed: {len(crossed_ids)}",
                 use_container_width=True,
             )
-            progress.progress(min(1.0, (idx + 1) / total_frames), text=f"Analysing frame {idx}/{total_frames}")
+            progress.progress(min(1.0, (idx + 1) / total_frames), text=f"Analysing frame {idx}/{total_frames} ({target_fps_choice})")
             processed_count += 1
-            time.sleep(0.15)
+            time.sleep(0.10)
         idx += 1
 
     release_video(cap)
@@ -287,17 +315,21 @@ def _run_yolo_on_video(video_path: str, total_frames: int, source_type: str = "U
     elapsed = max(0.001, time.perf_counter() - t_start)
     proc_fps = round(processed_count / elapsed, 2)
     latency_ms = round((elapsed / max(1, processed_count)) * 1000, 1)
-    final_count = len(seen_ids) if seen_ids else last_count
+    final_count = len(seen_ids)
     queue_m = estimate_queue_length(final_count)
     st.session_state["latest_snapshot"] = generate_traffic_summary(
         total_count=final_count,
         categories=last_cats,
         source_type=source_type,
     )
-    st.success(
-        f"Analysis complete: {final_count} unique vehicles | Est. Queue: {queue_m}m | "
-        f"Speed: {proc_fps} FPS ({latency_ms} ms/frame)"
-    )
+
+    m1, m2, m3, m4, m5 = st.columns(5)
+    m1.metric("Total Detections", total_detections)
+    m2.metric("Unique Tracked", final_count)
+    m3.metric("Line-Crossed Counted", len(crossed_ids))
+    m4.metric("Active Tracks (End)", len(get_active_tracks(tracker)))
+    m5.metric("Duplicates Prevented", dups_prevented)
+    st.success(f"Done | Est. Queue: {queue_m}m | Speed: {proc_fps} FPS ({latency_ms} ms/frame)")
 
     snap = st.session_state["latest_snapshot"]
     dec = generate_final_decision(snap)["final_recommendation"]
@@ -324,6 +356,11 @@ def _run_yolo_on_video(video_path: str, total_frames: int, source_type: str = "U
 
 def render_junction_monitoring():
     st.header("Junction Monitoring & Video Input")
+    proc_fps_choice = st.selectbox(
+        "Processing FPS",
+        ["5 FPS", "10 FPS", "15 FPS", "20 FPS", "Original FPS"],
+        index=1,
+    )
     col_a, col_b = st.columns(2)
     with col_a:
         rtsp_url = st.text_input("Authorised CCTV / RTSP Stream URL (Optional)", placeholder="rtsp://...")
@@ -376,7 +413,13 @@ def render_junction_monitoring():
                 st.video(str(sample_path))
                 if st.button("Run Vehicle Detection (YOLO) on Sample Video"):
                     meta_s = get_video_metadata(sample_path)
-                    _run_yolo_on_video(str(sample_path), meta_s.get("frame_count", 300), source_type="DEMO_VIDEO")
+                    _run_yolo_on_video(
+                        str(sample_path),
+                        meta_s.get("frame_count", 300),
+                        orig_fps=meta_s.get("fps", 25.0),
+                        target_fps_choice=proc_fps_choice,
+                        source_type="DEMO_VIDEO",
+                    )
 
     uploaded = st.file_uploader("Upload Traffic Video (MP4, AVI, MOV)", type=["mp4", "avi", "mov"])
     if uploaded is not None:
@@ -397,7 +440,13 @@ def render_junction_monitoring():
             video_path = None
             try:
                 video_path = load_uploaded_video(uploaded)
-                _run_yolo_on_video(video_path, meta.get("frame_count", 30), source_type="UPLOADED")
+                _run_yolo_on_video(
+                    video_path,
+                    meta.get("frame_count", 30),
+                    orig_fps=meta.get("fps", 25.0),
+                    target_fps_choice=proc_fps_choice,
+                    source_type="UPLOADED",
+                )
             except Exception as exc:
                 st.error(f"Video processing failed safely: {exc}")
             finally:

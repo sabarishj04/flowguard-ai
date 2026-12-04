@@ -76,3 +76,32 @@ def count_line_crossings(
 def estimate_queue_length(vehicle_count: int, avg_vehicle_len_m: float = 4.5, gap_m: float = 1.5) -> float:
     """Estimate queue length in meters from vehicle count."""
     return round(max(0, vehicle_count) * (avg_vehicle_len_m + gap_m), 1)
+
+
+def count_directional_crossings(
+    tracks: list[dict],
+    prev_centroids: dict[int, tuple[float, float]],
+    line_y: int,
+    crossed_ids: set[int],
+    direction: str = "down",
+) -> tuple[int, int]:
+    """
+    Count unique vehicles crossing line_y in the specified direction ('down' or 'up').
+    Returns (total_counted, duplicates_prevented_this_step).
+    """
+    dups_prevented = 0
+    for trk in tracks:
+        vid = trk.get("vehicle_id")
+        if vid is None:
+            continue
+        x1, y1, x2, y2 = trk["bounding_box"]
+        cy = (y1 + y2) / 2.0
+        prev_cy = prev_centroids.get(vid, (0.0, cy))[1]
+
+        crossed = (prev_cy < line_y <= cy) if direction == "down" else (prev_cy > line_y >= cy)
+        if crossed:
+            if vid in crossed_ids:
+                dups_prevented += 1
+            else:
+                crossed_ids.add(vid)
+    return len(crossed_ids), dups_prevented

@@ -75,22 +75,31 @@ def detect_vehicles(
     return filter_vehicle_classes(results, conf_threshold=conf_threshold)
 
 
-def draw_detection_boxes(frame: np.ndarray, detections: list[dict]) -> np.ndarray:
-    """Draw bounding boxes and class/confidence labels on a copy of the frame."""
+def draw_detection_boxes(
+    frame: np.ndarray,
+    detections: list[dict],
+    trajectories: dict[int, list[tuple[int, int]]] | None = None,
+    counting_line_y: int | None = None,
+    counted_ids: set[int] | None = None,
+) -> np.ndarray:
+    """Draw bounding boxes, IDs, trajectories, counting line, and counted status."""
     annotated = frame.copy()
+    if counting_line_y is not None:
+        h, w = annotated.shape[:2]
+        cv2.line(annotated, (0, counting_line_y), (w, counting_line_y), (0, 215, 255), 2)
+
     for det in detections:
         x1, y1, x2, y2 = det["bounding_box"]
+        vid = det.get("vehicle_id")
+        is_counted = vid is not None and counted_ids is not None and vid in counted_ids
         label = f"{det['class_name']} {det['confidence']:.2f}"
-        if det.get("vehicle_id") is not None:
-            label = f"#{det['vehicle_id']} {label}"
-        cv2.rectangle(annotated, (x1, y1), (x2, y2), (232, 214, 69), 2)
-        cv2.putText(
-            annotated,
-            label,
-            (x1, max(15, y1 - 6)),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            0.5,
-            (232, 214, 69),
-            2,
-        )
+        if vid is not None:
+            label = f"#{vid} {label}" + (" [COUNTED]" if is_counted else "")
+        color = (115, 224, 176) if is_counted else (232, 214, 69)
+        cv2.rectangle(annotated, (x1, y1), (x2, y2), color, 2)
+        cv2.putText(annotated, label, (x1, max(15, y1 - 6)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 2)
+
+        if trajectories and vid in trajectories and len(trajectories[vid]) > 1:
+            pts = np.array(trajectories[vid], dtype=np.int32).reshape((-1, 1, 2))
+            cv2.polylines(annotated, [pts], False, color, 2)
     return annotated
