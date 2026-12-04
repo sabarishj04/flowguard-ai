@@ -16,12 +16,16 @@ class BaseAgent:
         findings: list[str],
         recommendations: list[str],
         evidence: dict,
+        processing_logic: str = "Rule-based deterministic evaluation",
+        explanation: str = "",
     ) -> dict:
         return {
             "agent_name": self.name,
             "status": status,
+            "processing_logic": processing_logic,
             "findings": findings,
             "recommendations": recommendations,
+            "explanation": explanation or (findings[0] if findings else ""),
             "evidence": evidence,
             "timestamp": datetime.now(timezone.utc).isoformat(),
         }

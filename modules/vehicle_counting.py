@@ -54,3 +54,25 @@ def update_unique_vehicle_counts(tracks: list[dict], seen_ids: set[int]) -> int:
         if vid is not None:
             seen_ids.add(vid)
     return len(seen_ids)
+
+
+def count_line_crossings(
+    tracks: list[dict],
+    line_y: int,
+    crossed_ids: set[int],
+) -> int:
+    """Count unique tracked vehicles whose centroid crosses or passes line_y."""
+    for trk in tracks:
+        vid = trk.get("vehicle_id")
+        if vid is None or vid in crossed_ids:
+            continue
+        x1, y1, x2, y2 = trk["bounding_box"]
+        cy = (y1 + y2) / 2.0
+        if cy >= line_y:
+            crossed_ids.add(vid)
+    return len(crossed_ids)
+
+
+def estimate_queue_length(vehicle_count: int, avg_vehicle_len_m: float = 4.5, gap_m: float = 1.5) -> float:
+    """Estimate queue length in meters from vehicle count."""
+    return round(max(0, vehicle_count) * (avg_vehicle_len_m + gap_m), 1)

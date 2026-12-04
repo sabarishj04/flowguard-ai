@@ -15,7 +15,8 @@ from modules.video_input import validate_video, load_uploaded_video, get_video_m
 from modules.video_processor import open_video, read_frame, release_video
 from modules.vehicle_detection import load_detection_model, detect_vehicles, draw_detection_boxes
 from modules.vehicle_tracking import initialize_tracker, track_detections
-from modules.vehicle_counting import count_vehicles, count_by_category
+from modules.vehicle_counting import count_vehicles, count_by_category, estimate_queue_length
+from modules.emergency_intelligence import detect_emergency_vehicles, generate_emergency_priority_alert
 from modules.traffic_analytics import generate_traffic_summary, calculate_traffic_density
 from modules.agent_orchestrator import generate_final_decision
 from database.db import log_decision, fetch_decision_history
@@ -153,6 +154,13 @@ def render_sidebar() -> str:
         options=list(config.SUPPORTED_VEHICLE_CATEGORIES),
         default=st.session_state.get("selected_categories", list(config.SUPPORTED_VEHICLE_CATEGORIES)),
     )
+    st.session_state["conf_threshold"] = st.sidebar.slider(
+        "YOLO Confidence Threshold",
+        min_value=0.10,
+        max_value=0.80,
+        value=st.session_state.get("conf_threshold", 0.20),
+        step=0.05,
+    )
     st.session_state["timeline_window"] = st.sidebar.slider(
         "Timeline Window (Intervals)",
         min_value=1,
@@ -239,13 +247,18 @@ def _run_yolo_on_video(video_path: str, total_frames: int, source_type: str = "U
     idx = 0
     processed_count = 0
 
+    conf_thresh = st.session_state.get("conf_threshold", 0.20)
+    t_start = time.perf_counter()
     while True:
         ret, frame = read_frame(cap)
         if not ret or frame is None or processed_count >= 45:
             break
         if idx % sample_step == 0:
-            detections = detect_vehicles(frame, model, conf_threshold=0.20)
+            detections = detect_vehicles(frame, model, conf_threshold=conf_thresh)
             detections, _ = track_detections(detections, frame, tracker)
+            emg = detect_emergency_vehicles(detections)
+            if emg:
+                st.warning(f"Emergency Vehicle Alert: {generate_emergency_priority_alert(emg)['proposed_action']}")
             for d in detections:
                 if d.get("vehicle_id") is not None:
                     seen_ids.add(d["vehicle_id"])
@@ -265,13 +278,20 @@ def _run_yolo_on_video(video_path: str, total_frames: int, source_type: str = "U
 
     release_video(cap)
     progress.empty()
+    elapsed = max(0.001, time.perf_counter() - t_start)
+    proc_fps = round(processed_count / elapsed, 2)
+    latency_ms = round((elapsed / max(1, processed_count)) * 1000, 1)
     final_count = len(seen_ids) if seen_ids else last_count
+    queue_m = estimate_queue_length(final_count)
     st.session_state["latest_snapshot"] = generate_traffic_summary(
         total_count=final_count,
         categories=last_cats,
         source_type=source_type,
     )
-    st.success(f"Running video analysis complete: {final_count} unique tracked vehicles. Dashboard updated.")
+    st.success(
+        f"Analysis complete: {final_count} unique vehicles | Est. Queue: {queue_m}m | "
+        f"Speed: {proc_fps} FPS ({latency_ms} ms/frame)"
+    )
 
     snap = st.session_state["latest_snapshot"]
     dec = generate_final_decision(snap)["final_recommendation"]
