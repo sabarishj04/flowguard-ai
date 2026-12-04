@@ -285,6 +285,28 @@ def render_junction_monitoring():
                     source_type="UPLOADED",
                 )
                 st.success(f"Running video analysis complete: {final_count} unique tracked vehicles. Dashboard updated.")
+
+                snap = st.session_state["latest_snapshot"]
+                dec = generate_final_decision(snap)["final_recommendation"]
+                report_md = (
+                    f"# FlowGuard AI - Traffic Analysis Report\n\n"
+                    f"- **Junction:** {snap['junction_id']}\n"
+                    f"- **Source:** {snap['source_type']}\n"
+                    f"- **Timestamp:** {snap['timestamp']}\n"
+                    f"- **Total Unique Vehicles:** {snap['total_vehicle_count']}\n"
+                    f"- **Congestion Level:** {snap['congestion_level']}\n"
+                    f"- **Vehicle Categories:** {snap['vehicle_categories']}\n"
+                    f"- **Proposed Action:** {dec['proposed_action']}\n"
+                    f"- **Safety Status:** {dec['safety_status']}\n"
+                )
+                with st.expander("View Generated Analysis Report", expanded=True):
+                    st.markdown(report_md)
+                st.download_button(
+                    "Download Analysis Report (.md)",
+                    data=report_md,
+                    file_name="flowguard_traffic_report.md",
+                    mime="text/markdown",
+                )
             except Exception as exc:
                 st.error(f"Video processing failed safely: {exc}")
             finally:
