@@ -173,9 +173,45 @@ def render_junction_monitoring():
     col_a, col_b = st.columns(2)
     with col_a:
         rtsp_url = st.text_input("Authorised CCTV / RTSP Stream URL (Optional)", placeholder="rtsp://...")
-        if rtsp_url:
-            st.warning("RTSP stream validation is in safe-fallback mode; upload a video clip for frame-by-frame YOLO.")
-        st.caption("Camera Status: **Standby (Upload or 1-Click Sample)**")
+        if rtsp_url and st.button("Connect & Count Live Stream"):
+            model = get_cached_yolo_model()
+            if model is None:
+                st.error("YOLO model unavailable.")
+            else:
+                try:
+                    cap = open_video(rtsp_url)
+                    ret, frame = read_frame(cap)
+                    release_video(cap)
+                    if not ret or frame is None:
+                        st.error("Unable to read frame from stream URL.")
+                    else:
+                        dets = detect_vehicles(frame, model)
+                        annotated = draw_detection_boxes(frame, dets)
+                        st.image(cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB), caption=f"Live Stream: {len(dets)} vehicles", use_container_width=True)
+                        st.session_state["latest_snapshot"] = generate_traffic_summary(
+                            count_vehicles(dets), count_by_category(dets), source_type="LIVE"
+                        )
+                        st.success(f"Live stream counted {len(dets)} vehicles.")
+                except Exception as exc:
+                    st.error(f"Stream connection failed safely: {exc}")
+
+        cam_img = st.camera_input("Or Capture from Device Camera")
+        if cam_img is not None:
+            model = get_cached_yolo_model()
+            if model is None:
+                st.error("YOLO model unavailable.")
+            else:
+                import numpy as np
+                file_bytes = np.asarray(bytearray(cam_img.read()), dtype=np.uint8)
+                frame = cv2.imdecode(file_bytes, cv2.IMREAD_COLOR)
+                if frame is not None:
+                    dets = detect_vehicles(frame, model)
+                    annotated = draw_detection_boxes(frame, dets)
+                    st.image(cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB), caption=f"Camera: {len(dets)} vehicles", use_container_width=True)
+                    st.session_state["latest_snapshot"] = generate_traffic_summary(
+                        count_vehicles(dets), count_by_category(dets), source_type="LIVE"
+                    )
+                    st.success(f"Camera counted {len(dets)} vehicles.")
 
     with col_b:
         sample_path = config.ASSETS_DIR / "sample_traffic.mp4"
