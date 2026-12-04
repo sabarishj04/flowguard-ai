@@ -66,12 +66,12 @@ def filter_vehicle_classes(
 def detect_vehicles(
     frame: np.ndarray,
     model,
-    conf_threshold: float = config.DEFAULT_CONF_THRESHOLD,
+    conf_threshold: float = 0.20,
 ) -> list[dict]:
-    """Run YOLO inference on a single frame and return filtered vehicle detections."""
+    """Run YOLO inference at higher resolution (imgsz=1280) to catch smaller/distant vehicles."""
     if model is None or frame is None:
         return []
-    results = model.predict(frame, verbose=False)
+    results = model.predict(frame, imgsz=1280, conf=conf_threshold, verbose=False)
     return filter_vehicle_classes(results, conf_threshold=conf_threshold)
 
 
