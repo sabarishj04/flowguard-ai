@@ -29,6 +29,12 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
+@st.cache_resource(show_spinner="Loading YOLOv8 model...")
+def get_cached_yolo_model():
+    """Cache YOLO model in memory across reruns for fast inference."""
+    return load_detection_model()
+
+
 st.markdown(
     f"""
     <style>
@@ -36,14 +42,26 @@ st.markdown(
             background-color: {config.THEME_COLORS["background"]};
             color: {config.THEME_COLORS["text_primary"]};
         }}
+        div[data-testid="stMetric"] {{
+            background: linear-gradient(145deg, {config.THEME_COLORS["card_bg"]}, {config.THEME_COLORS["panel_alt"]});
+            border: 1px solid {config.THEME_COLORS["border_line"]};
+            border-radius: 12px;
+            padding: 14px 16px;
+        }}
         .demo-badge {{
             background-color: {config.THEME_COLORS["panel_alt"]};
             color: {config.THEME_COLORS["accent_cyan"]};
             border: 1px solid {config.THEME_COLORS["border_line"]};
-            padding: 3px 10px;
-            border-radius: 6px;
+            padding: 4px 12px;
+            border-radius: 999px;
             font-size: 0.75rem;
             font-weight: 700;
+            letter-spacing: 0.5px;
+        }}
+        .status-online {{
+            color: {config.THEME_COLORS["status_normal"]};
+            font-weight: 700;
+            font-size: 0.85rem;
         }}
     </style>
     """,
@@ -181,12 +199,13 @@ def render_junction_monitoring():
         st.video(uploaded)
 
         if st.button("Run Vehicle Detection (YOLO)"):
-            model = load_detection_model()
+            model = get_cached_yolo_model()
             if model is None:
                 st.error("YOLO model unavailable. Ensure `ultralytics` is installed.")
                 return
-            video_path = load_uploaded_video(uploaded)
+            video_path = None
             try:
+                video_path = load_uploaded_video(uploaded)
                 cap = open_video(video_path)
                 ret, frame = read_frame(cap)
                 release_video(cap)
@@ -208,8 +227,10 @@ def render_junction_monitoring():
                     source_type="UPLOADED",
                 )
                 st.success(f"Detection complete: {total} vehicles found. Dashboard updated.")
+            except Exception as exc:
+                st.error(f"Video processing failed safely: {exc}")
             finally:
-                if os.path.exists(video_path):
+                if video_path and os.path.exists(video_path):
                     os.remove(video_path)
 
 
