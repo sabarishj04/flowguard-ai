@@ -46,8 +46,12 @@ def build_lane_density_chart(lane_stats: dict) -> go.Figure:
     return fig
 
 
-def build_traffic_map(junction_statuses: dict[str, str], total_vehicles: int = 0) -> go.Figure:
-    """Create an interactive dark-themed scatter map zoomed into Electronic City, Bengaluru."""
+def build_traffic_map(
+    junction_statuses: dict[str, str],
+    total_vehicles: int = 0,
+    focus_city: str = "Coimbatore",
+) -> go.Figure:
+    """Create an interactive dark-themed scatter map for Coimbatore and other cities."""
     color_map = {
         "LOW": config.THEME_COLORS["status_normal"],
         "MODERATE": config.THEME_COLORS["status_warning"],
@@ -55,13 +59,23 @@ def build_traffic_map(junction_statuses: dict[str, str], total_vehicles: int = 0
         "CRITICAL": config.THEME_COLORS["status_critical"],
     }
     lats, lons, texts, colors = [], [], [], []
+    demo_counts = {"JUNCTION_02": "14 (Demo)", "JUNCTION_03": "18 (Demo)", "JUNCTION_04": "9 (Demo)"}
     for jid, info in config.JUNCTION_LOCATIONS.items():
         status = junction_statuses.get(jid, "LOW")
-        veh = total_vehicles if jid == "JUNCTION_01" else ("14 (Demo)" if jid == "JUNCTION_02" else "8 (Demo)")
+        veh = total_vehicles if jid == "JUNCTION_01" else demo_counts.get(jid, "10 (Demo)")
         lats.append(info["lat"])
         lons.append(info["lon"])
         texts.append(f"<b>{info['name']}</b><br>Status: {status}<br>Vehicles: {veh}<br>Signal: Advisory Mode")
         colors.append(color_map.get(status, config.THEME_COLORS["accent_cyan"]))
+
+    city_centers = {
+        "All Cities": (13.2, 78.2, 5.2),
+        "Coimbatore": (11.0168, 76.9558, 13.5),
+        "Bengaluru": (12.8456, 77.6603, 13.5),
+        "Chennai": (13.0067, 80.2035, 13.5),
+        "Hyderabad": (17.4435, 78.3772, 13.5),
+    }
+    c_lat, c_lon, zoom = city_centers.get(focus_city, (11.0168, 76.9558, 13.5))
 
     fig = go.Figure(
         go.Scattermap(
@@ -77,7 +91,7 @@ def build_traffic_map(junction_statuses: dict[str, str], total_vehicles: int = 0
     )
     fig.update_layout(
         map_style="carto-darkmatter",
-        map=dict(center=dict(lat=12.8456, lon=77.6603), zoom=14.5),
+        map=dict(center=dict(lat=c_lat, lon=c_lon), zoom=zoom),
         paper_bgcolor=config.THEME_COLORS["card_bg"],
         font=dict(color=config.THEME_COLORS["text_primary"]),
         margin=dict(l=0, r=0, t=10, b=0),

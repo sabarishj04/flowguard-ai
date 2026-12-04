@@ -188,14 +188,20 @@ def render_overview():
     st.write("")
     map_col, chart_col = st.columns([2, 1])
     with map_col:
-        st.subheader("Junction Status Map (Electronic City)")
+        st.subheader("Junction Status Map")
+        focus_city = st.selectbox(
+            "City Focus",
+            ["Coimbatore", "Bengaluru", "Chennai", "Hyderabad", "All Cities"],
+            index=0,
+        )
         junction_statuses = {
             "JUNCTION_01": data["congestion_level"],
             "JUNCTION_02": "MODERATE",
-            "JUNCTION_03": "LOW",
+            "JUNCTION_03": "HIGH",
+            "JUNCTION_04": "LOW",
         }
         st.plotly_chart(
-            build_traffic_map(junction_statuses, total_vehicles=data["total_vehicle_count"]),
+            build_traffic_map(junction_statuses, total_vehicles=data["total_vehicle_count"], focus_city=focus_city),
             use_container_width=True,
         )
     with chart_col:

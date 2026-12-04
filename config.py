@@ -26,11 +26,12 @@ SUPPORTED_VEHICLE_CATEGORIES = ("car", "bus", "truck", "motorcycle", "auto-ricks
 DEFAULT_REGION_AREA = 50.0  # Prototype area unit for density calculation
 DEFAULT_SIGNAL_GREEN_SEC = 40
 
-# Prototype Junction Coordinates for Command Centre Map (Electronic City, Bengaluru)
+# Prototype Junction Coordinates for Command Centre Map
 JUNCTION_LOCATIONS = {
-    "JUNCTION_01": {"name": "Junction 01 (Electronic City Main)", "lat": 12.8456, "lon": 77.6603},
-    "JUNCTION_02": {"name": "Junction 02 (Hosur Rd North)", "lat": 12.8492, "lon": 77.6580},
-    "JUNCTION_03": {"name": "Junction 03 (Phase 1 East)", "lat": 12.8430, "lon": 77.6645},
+    "JUNCTION_01": {"name": "Coimbatore (Gandhipuram)", "city": "Coimbatore", "lat": 11.0168, "lon": 76.9558},
+    "JUNCTION_02": {"name": "Bengaluru (Electronic City)", "city": "Bengaluru", "lat": 12.8456, "lon": 77.6603},
+    "JUNCTION_03": {"name": "Chennai (Kathipara)", "city": "Chennai", "lat": 13.0067, "lon": 80.2035},
+    "JUNCTION_04": {"name": "Hyderabad (HITEC City)", "city": "Hyderabad", "lat": 17.4435, "lon": 78.3772},
 }
 
 # Prototype Thresholds (Require calibration for real-world deployment)
