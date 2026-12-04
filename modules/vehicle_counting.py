@@ -1,0 +1,56 @@
+"""
+FlowGuard AI - Vehicle Counting Module
+Aggregates detections into total, category-wise, and 4-lane ROI counts.
+"""
+
+import cv2
+import numpy as np
+import config
+
+
+def count_vehicles(detections: list[dict]) -> int:
+    """Return total number of detected vehicles."""
+    return len(detections)
+
+
+def count_by_category(detections: list[dict]) -> dict[str, int]:
+    """Count detected vehicles by supported category (car, motorcycle, bus, truck)."""
+    counts = {name: 0 for name in config.VEHICLE_CLASS_MAP.values()}
+    for det in detections:
+        cls_name = det.get("class_name")
+        if cls_name in counts:
+            counts[cls_name] += 1
+    return counts
+
+
+def count_by_lane(
+    detections: list[dict],
+    lane_regions: dict[str, list[tuple[int, int]]] | None,
+) -> dict[str, int]:
+    """
+    Count vehicles per configured lane polygon (North, South, East, West).
+    If lane_regions is empty or None, returns {} without fabricating lane counts.
+    """
+    if not lane_regions:
+        return {}
+
+    lane_counts = {lane: 0 for lane in lane_regions}
+    for det in detections:
+        x1, y1, x2, y2 = det["bounding_box"]
+        cx, cy = (x1 + x2) / 2.0, (y1 + y2) / 2.0
+        for lane_name, polygon in lane_regions.items():
+            pts = np.array(polygon, dtype=np.int32)
+            if cv2.pointPolygonTest(pts, (cx, cy), False) >= 0:
+                lane_counts[lane_name] += 1
+                det["lane"] = lane_name
+                break
+    return lane_counts
+
+
+def update_unique_vehicle_counts(tracks: list[dict], seen_ids: set[int]) -> int:
+    """Update seen_ids set with tracked vehicle_ids and return total unique count."""
+    for trk in tracks:
+        vid = trk.get("vehicle_id")
+        if vid is not None:
+            seen_ids.add(vid)
+    return len(seen_ids)
