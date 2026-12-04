@@ -63,16 +63,86 @@ def filter_vehicle_classes(
     return detections
 
 
+def _bottom_center(bbox: list[int]) -> tuple[float, float]:
+    x1, y1, x2, y2 = bbox
+    return (x1 + x2) / 2.0, float(y2)
+
+
+def _inside_roi(point: tuple[float, float], roi_polygon: list[tuple[int, int]] | None) -> bool:
+    if not roi_polygon:
+        return True
+    pts = np.array(roi_polygon, dtype=np.int32)
+    return cv2.pointPolygonTest(pts, point, False) >= 0
+
+
 def detect_vehicles(
     frame: np.ndarray,
     model,
     conf_threshold: float = 0.20,
+    roi_polygon: list[tuple[int, int]] | None = None,
 ) -> list[dict]:
     """Run YOLO inference at higher resolution (imgsz=1280) to catch smaller/distant vehicles."""
     if model is None or frame is None:
         return []
     results = model.predict(frame, imgsz=1280, conf=conf_threshold, verbose=False)
-    return filter_vehicle_classes(results, conf_threshold=conf_threshold)
+    dets = filter_vehicle_classes(results, conf_threshold=conf_threshold)
+    return [d for d in dets if _inside_roi(_bottom_center(d["bounding_box"]), roi_polygon)]
+
+
+def detect_and_track_vehicles(
+    frame: np.ndarray,
+    model,
+    roi_polygon: list[tuple[int, int]] | None = None,
+) -> list[dict]:
+    """
+    Run Ultralytics built-in ByteTrack with per-class confidence thresholds and optional ROI filter.
+    """
+    if model is None or frame is None:
+        return []
+    results = model.track(
+        frame,
+        persist=True,
+        tracker="bytetrack.yaml",
+        imgsz=1280,
+        conf=0.25,
+        iou=0.5,
+        classes=[2, 3, 5, 7],
+        agnostic_nms=True,
+        verbose=False,
+    )
+    detections: list[dict] = []
+    if not results:
+        return detections
+    now_iso = datetime.now(timezone.utc).isoformat()
+    for res in results:
+        boxes = getattr(res, "boxes", None)
+        if boxes is None:
+            continue
+        ids = getattr(boxes, "id", None)
+        for i, box in enumerate(boxes):
+            cls_id = int(box.cls[0])
+            conf = float(box.conf[0])
+            cls_name = config.VEHICLE_CLASS_MAP.get(cls_id)
+            if cls_name is None:
+                continue
+            min_conf = config.PER_CLASS_CONF_THRESHOLDS.get(cls_name, 0.25)
+            if conf < min_conf:
+                continue
+            x1, y1, x2, y2 = [int(v) for v in box.xyxy[0].tolist()]
+            if not _inside_roi(((x1 + x2) / 2.0, float(y2)), roi_polygon):
+                continue
+            vid = int(ids[i]) if ids is not None else None
+            detections.append(
+                {
+                    "vehicle_id": vid,
+                    "class_name": cls_name,
+                    "confidence": round(conf, 3),
+                    "bounding_box": [x1, y1, x2, y2],
+                    "lane": None,
+                    "timestamp": now_iso,
+                }
+            )
+    return detections
 
 
 def draw_detection_boxes(

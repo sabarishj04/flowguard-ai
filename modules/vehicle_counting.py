@@ -84,23 +84,39 @@ def count_directional_crossings(
     line_y: int,
     crossed_ids: set[int],
     direction: str = "down",
+    recently_lost_counted: list[tuple[tuple[float, float], int]] | None = None,
+    dup_dist_px: float = 65.0,
 ) -> tuple[int, int]:
     """
-    Count unique vehicles crossing line_y in the specified direction ('down' or 'up').
+    Count unique eligible vehicles crossing line_y using cross-product sign change.
     Returns (total_counted, duplicates_prevented_this_step).
     """
     dups_prevented = 0
+    # Horizontal line from (0, line_y) to (1000, line_y)
+    lx1, ly1, lx2, ly2 = 0.0, float(line_y), 1000.0, float(line_y)
+
+    def _side(px: float, py: float) -> float:
+        return (lx2 - lx1) * (py - ly1) - (ly2 - ly1) * (px - lx1)
+
     for trk in tracks:
+        if not trk.get("eligible", True):
+            continue
         vid = trk.get("vehicle_id")
-        if vid is None:
+        if vid is None or vid not in prev_centroids:
             continue
         x1, y1, x2, y2 = trk["bounding_box"]
-        cy = (y1 + y2) / 2.0
-        prev_cy = prev_centroids.get(vid, (0.0, cy))[1]
+        cx, by = (x1 + x2) / 2.0, float(y2)
+        px, py = prev_centroids[vid]
 
-        crossed = (prev_cy < line_y <= cy) if direction == "down" else (prev_cy > line_y >= cy)
+        s_prev = _side(px, py)
+        s_curr = _side(cx, by)
+        crossed = (s_prev < 0 <= s_curr) if direction == "down" else (s_prev > 0 >= s_curr)
         if crossed:
             if vid in crossed_ids:
+                dups_prevented += 1
+            elif recently_lost_counted and any(
+                float(np.hypot(cx - lx, by - ly)) < dup_dist_px for (lx, ly), _ in recently_lost_counted
+            ):
                 dups_prevented += 1
             else:
                 crossed_ids.add(vid)

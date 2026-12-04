@@ -13,7 +13,7 @@ import streamlit as st
 import config
 from modules.video_input import validate_video, load_uploaded_video, get_video_metadata
 from modules.video_processor import open_video, read_frame, release_video
-from modules.vehicle_detection import load_detection_model, detect_vehicles, draw_detection_boxes
+from modules.vehicle_detection import load_detection_model, detect_vehicles, detect_and_track_vehicles, draw_detection_boxes
 from modules.vehicle_tracking import initialize_tracker, track_detections, get_active_tracks
 from modules.vehicle_counting import count_vehicles, count_by_category, estimate_queue_length, count_directional_crossings
 from modules.emergency_intelligence import detect_emergency_vehicles, generate_emergency_priority_alert
@@ -240,8 +240,12 @@ def _run_yolo_on_video(
         st.error("YOLO model unavailable. Ensure `ultralytics` is installed.")
         return
 
+    if getattr(model, "predictor", None) and getattr(model.predictor, "trackers", None):
+        model.predictor.trackers[0].reset()
+
     cap = open_video(video_path)
-    tracker = initialize_tracker(max_distance=75.0, max_age=8)
+    target_fps_val = orig_fps if target_fps_choice == "Original FPS" else float(target_fps_choice.split()[0])
+    tracker = initialize_tracker(processing_fps=target_fps_val, min_frames=3)
     frame_placeholder = st.empty()
     progress = st.progress(0, text="Analysing video frames...")
 
@@ -272,10 +276,17 @@ def _run_yolo_on_video(
         if line_y is None:
             line_y = int(frame.shape[0] * 0.6)
         if idx % sample_step == 0:
-            detections = detect_vehicles(frame, model, conf_threshold=conf_thresh)
+            detections = detect_and_track_vehicles(frame, model)
             total_detections += len(detections)
-            detections, _ = track_detections(detections, frame, tracker)
-            _, step_dups = count_directional_crossings(detections, tracker.prev_objects, line_y, crossed_ids, "down")
+            detections, _ = track_detections(detections, frame, tracker, counted_ids=crossed_ids)
+            _, step_dups = count_directional_crossings(
+                detections,
+                tracker.prev_objects,
+                line_y,
+                crossed_ids,
+                "down",
+                recently_lost_counted=tracker.recently_lost_counted,
+            )
             dups_prevented += step_dups
 
             emg = detect_emergency_vehicles(detections)

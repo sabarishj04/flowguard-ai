@@ -14,8 +14,16 @@ DEFAULT_JUNCTION_ID = "JUNCTION_01"
 SUPPORTED_VIDEO_EXTENSIONS = (".mp4", ".avi", ".mov")
 
 # Computer Vision Configuration
+# Note: yolov8n.pt is kept as default for Render 512MB RAM compatibility;
+# set to "yolov8s.pt" or "yolov8m.pt" locally for higher recall.
 YOLO_MODEL_PATH = "yolov8n.pt"
-DEFAULT_CONF_THRESHOLD = 0.35
+DEFAULT_CONF_THRESHOLD = 0.25
+PER_CLASS_CONF_THRESHOLDS = {
+    "car": 0.30,
+    "motorcycle": 0.25,
+    "bus": 0.45,
+    "truck": 0.45,
+}
 VEHICLE_CLASS_MAP = {
     2: "car",
     3: "motorcycle",
