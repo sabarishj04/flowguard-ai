@@ -3,6 +3,7 @@ FlowGuard AI - Intelligent Traffic Management Command Centre
 """
 
 import os
+import time
 import cv2
 import streamlit as st
 import config
@@ -248,18 +249,19 @@ def render_junction_monitoring():
                 progress = st.progress(0, text="Analysing video frames...")
 
                 total_frames = max(1, meta.get("frame_count", 30))
-                sample_step = max(1, total_frames // 8)
+                sample_step = max(1, min(5, total_frames // 15))
                 seen_ids: set[int] = set()
                 last_cats = {name: 0 for name in config.SUPPORTED_VEHICLE_CATEGORIES}
                 last_count = 0
                 idx = 0
+                processed_count = 0
 
                 while True:
                     ret, frame = read_frame(cap)
-                    if not ret or frame is None:
+                    if not ret or frame is None or processed_count >= 45:
                         break
                     if idx % sample_step == 0:
-                        detections = detect_vehicles(frame, model)
+                        detections = detect_vehicles(frame, model, conf_threshold=0.25)
                         detections, _ = track_detections(detections, frame, tracker)
                         for d in detections:
                             if d.get("vehicle_id") is not None:
@@ -270,10 +272,12 @@ def render_junction_monitoring():
                         annotated_rgb = cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB)
                         frame_placeholder.image(
                             annotated_rgb,
-                            caption=f"Frame {idx} — {last_count} vehicles detected",
+                            caption=f"Frame {idx} — {last_count} vehicles detected (Slow-Mo Accuracy Mode)",
                             use_container_width=True,
                         )
-                        progress.progress(min(1.0, (idx + 1) / total_frames), text=f"Processed frame {idx}/{total_frames}")
+                        progress.progress(min(1.0, (idx + 1) / total_frames), text=f"Analysing frame {idx}/{total_frames}")
+                        processed_count += 1
+                        time.sleep(0.15)
                     idx += 1
 
                 release_video(cap)
