@@ -63,11 +63,11 @@ def build_traffic_map(junction_statuses: dict[str, str]) -> go.Figure:
         colors.append(color_map.get(status, config.THEME_COLORS["accent_cyan"]))
 
     fig = go.Figure(
-        go.Scattermapbox(
+        go.Scattermap(
             lat=lats,
             lon=lons,
             mode="markers+text",
-            marker=go.scattermapbox.Marker(size=18, color=colors),
+            marker=go.scattermap.Marker(size=18, color=colors),
             text=[info["name"] for info in config.JUNCTION_LOCATIONS.values()],
             hovertext=texts,
             hoverinfo="text",
@@ -75,8 +75,8 @@ def build_traffic_map(junction_statuses: dict[str, str]) -> go.Figure:
         )
     )
     fig.update_layout(
-        mapbox_style="carto-darkmatter",
-        mapbox=dict(center=dict(lat=12.973, lon=77.599), zoom=13),
+        map_style="carto-darkmatter",
+        map=dict(center=dict(lat=12.973, lon=77.599), zoom=13),
         paper_bgcolor=config.THEME_COLORS["card_bg"],
         font=dict(color=config.THEME_COLORS["text_primary"]),
         margin=dict(l=0, r=0, t=10, b=0),
