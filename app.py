@@ -9,6 +9,7 @@ import config
 from modules.video_input import validate_video, load_uploaded_video, get_video_metadata
 from modules.video_processor import open_video, read_frame, release_video
 from modules.vehicle_detection import load_detection_model, detect_vehicles, draw_detection_boxes
+from modules.vehicle_tracking import initialize_tracker, track_detections
 from modules.vehicle_counting import count_vehicles, count_by_category
 from modules.traffic_analytics import generate_traffic_summary
 from modules.agent_orchestrator import generate_final_decision
@@ -112,6 +113,11 @@ def render_overview():
 
 def render_junction_monitoring():
     st.header("Junction Monitoring & Video Input")
+    sample_path = config.ASSETS_DIR / "sample_traffic.mp4"
+    if sample_path.exists() and st.button("Load Sample Traffic Video (1-Click Demo)"):
+        st.video(str(sample_path))
+        st.info("Sample video loaded. Upload your own MP4/AVI/MOV below for custom YOLO detection.")
+
     uploaded = st.file_uploader(
         "Upload Traffic Video (MP4, AVI, MOV)",
         type=["mp4", "avi", "mov"],
@@ -144,6 +150,8 @@ def render_junction_monitoring():
                     st.error("Could not read frame from video.")
                     return
                 detections = detect_vehicles(frame, model)
+                tracker = initialize_tracker()
+                detections, _ = track_detections(detections, frame, tracker)
                 annotated = draw_detection_boxes(frame, detections)
                 annotated_rgb = cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB)
                 st.image(annotated_rgb, caption=f"Detected {len(detections)} vehicles (sample frame)", use_container_width=True)
