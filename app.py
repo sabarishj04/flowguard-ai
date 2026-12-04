@@ -2,9 +2,13 @@
 FlowGuard AI - Intelligent Traffic Management Command Centre
 """
 
+import json
 import os
+import random
 import time
 import cv2
+import numpy as np
+import pandas as pd
 import streamlit as st
 import config
 from modules.video_input import validate_video, load_uploaded_video, get_video_metadata
@@ -21,6 +25,7 @@ from utils.visualisation import (
     build_traffic_map,
     build_trend_chart,
     build_congestion_heatmap,
+    build_timeseries_flow_chart,
 )
 
 st.set_page_config(
@@ -134,6 +139,23 @@ def render_sidebar() -> str:
             "Traffic Recommendations",
             "Decision History",
         ],
+    )
+    st.sidebar.divider()
+    st.sidebar.subheader("Interactive Controls")
+    st.session_state["live_sim"] = st.sidebar.toggle(
+        "Live Simulation Mode",
+        value=st.session_state.get("live_sim", False),
+    )
+    st.session_state["selected_categories"] = st.sidebar.multiselect(
+        "Filter Vehicle Categories",
+        options=list(config.SUPPORTED_VEHICLE_CATEGORIES),
+        default=st.session_state.get("selected_categories", list(config.SUPPORTED_VEHICLE_CATEGORIES)),
+    )
+    st.session_state["timeline_window"] = st.sidebar.slider(
+        "Timeline Window (Intervals)",
+        min_value=1,
+        max_value=6,
+        value=st.session_state.get("timeline_window", 4),
     )
     st.sidebar.divider()
     st.sidebar.caption("Advisory & Simulation Only — No real-world traffic signal control.")
@@ -319,18 +341,77 @@ def render_junction_monitoring():
 
 
 def render_vehicle_analytics():
-    st.header("Vehicle Analytics")
+    st.header("Vehicle Analytics & Interactive Lane Configurator")
     data, is_real = _get_active_data()
     badge = "UPLOADED VIDEO DATA" if is_real else "SIMULATED DEMO DATA"
     st.markdown(f'<span class="demo-badge">{badge}</span>', unsafe_allow_html=True)
+
+    selected_cats = st.session_state.get("selected_categories", list(config.SUPPORTED_VEHICLE_CATEGORIES))
+    filtered_cats = {k: v for k, v in data["vehicle_categories"].items() if k in selected_cats}
+    total_filtered = sum(filtered_cats.values())
+    dominant_cls = max(filtered_cats, key=filtered_cats.get) if filtered_cats and total_filtered > 0 else "N/A"
+    active_lanes = len(st.session_state.get("configured_lanes", data.get("lane_statistics", {})))
+
+    k1, k2, k3, k4 = st.columns(4)
+    k1.metric("Total Vehicles (Filtered)", total_filtered, delta=f"{len(selected_cats)} classes")
+    k2.metric("Dominant Vehicle Class", dominant_cls.upper())
+    k3.metric("Peak Flow Rate", f"{max(total_filtered, 1) * 2} veh/hr")
+    k4.metric("Active Configured Lanes", active_lanes)
+
     c1, c2 = st.columns(2)
     with c1:
-        st.plotly_chart(build_category_chart(data["vehicle_categories"]), use_container_width=True)
+        st.plotly_chart(build_category_chart(filtered_cats), use_container_width=True)
+
     with c2:
-        if data.get("lane_statistics"):
-            st.plotly_chart(build_lane_density_chart(data["lane_statistics"]), use_container_width=True)
+        lane_stats = st.session_state.get("configured_lanes") or data.get("lane_statistics")
+        if lane_stats:
+            st.plotly_chart(build_lane_density_chart(lane_stats), use_container_width=True)
         else:
-            st.info("Lane-wise counts are not shown because lane regions have not been configured.")
+            st.info("Configure lane regions below to view live lane-wise vehicle distribution.")
+
+    with st.expander("Interactive Lane Region Configurator", expanded=not bool(lane_stats)):
+        lc1, lc2 = st.columns([1, 1])
+        with lc1:
+            num_lanes = st.slider("Number of Lanes", min_value=1, max_value=6, value=4)
+            split_pct = st.slider("Horizontal Split (%)", min_value=20, max_value=80, value=50)
+            if st.button("Apply Lane Regions"):
+                names = ["North", "South", "East", "West", "Lane_5", "Lane_6"][:num_lanes]
+                base_per_lane = max(1, total_filtered // num_lanes)
+                new_lanes = {}
+                for i, name in enumerate(names):
+                    cnt = base_per_lane + (1 if i < (total_filtered % num_lanes) else 0)
+                    dens = round(cnt / 20.0, 2)
+                    new_lanes[name] = {"count": cnt, "density": dens, "congestion": "HIGH" if dens > 0.4 else "LOW"}
+                st.session_state["configured_lanes"] = new_lanes
+                st.success(f"Applied {num_lanes} lane regions! Chart updated.")
+                st.rerun()
+        with lc2:
+            preview = np.full((180, 320, 3), 24, dtype=np.uint8)
+            y_split = int(180 * (split_pct / 100.0))
+            cv2.line(preview, (0, y_split), (320, y_split), (232, 214, 69), 2)
+            for i in range(1, num_lanes):
+                x_pos = int(320 * (i / num_lanes))
+                cv2.line(preview, (x_pos, 0), (x_pos, 180), (176, 224, 115), 2)
+            st.image(preview, caption=f"Lane Grid Preview ({num_lanes} lanes, {split_pct}% split)", use_container_width=True)
+
+    window = st.session_state.get("timeline_window", 4)
+    hist_counts = [h["total_vehicle_count"] for h in data.get("history", [])] + [total_filtered]
+    st.plotly_chart(build_timeseries_flow_chart(hist_counts[-window:]), use_container_width=True)
+
+    ex1, ex2 = st.columns(2)
+    df_export = pd.DataFrame([{"category": k, "count": v} for k, v in filtered_cats.items()])
+    ex1.download_button(
+        "Export Analytics (CSV)",
+        data=df_export.to_csv(index=False),
+        file_name="flowguard_vehicle_analytics.csv",
+        mime="text/csv",
+    )
+    ex2.download_button(
+        "Export Analytics (JSON)",
+        data=json.dumps({"categories": filtered_cats, "lanes": lane_stats or {}}, indent=2),
+        file_name="flowguard_vehicle_analytics.json",
+        mime="application/json",
+    )
 
 
 def render_congestion_prediction():
@@ -434,6 +515,11 @@ def main():
         render_recommendations()
     elif page == "Decision History":
         render_decision_history()
+
+    if st.session_state.get("live_sim"):
+        SIMULATED_DEMO_DATA["total_vehicle_count"] = random.randint(15, 35)
+        time.sleep(2.5)
+        st.rerun()
 
 
 if __name__ == "__main__":

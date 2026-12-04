@@ -132,3 +132,30 @@ def build_congestion_heatmap(lane_stats: dict) -> go.Figure:
         height=220,
     )
     return fig
+
+
+def build_timeseries_flow_chart(counts: list[int]) -> go.Figure:
+    """Create an interactive area/line chart of vehicle flow over time."""
+    x_vals = [f"T-{len(counts)-1-i}" if i < len(counts) - 1 else "Now" for i in range(len(counts))]
+    fig = go.Figure(
+        data=[
+            go.Scatter(
+                x=x_vals,
+                y=counts,
+                mode="lines+markers",
+                fill="tozeroy",
+                line=dict(color=config.THEME_COLORS["accent_cyan"], width=3),
+                fillcolor="rgba(69, 214, 232, 0.15)",
+                name="Vehicles",
+            )
+        ]
+    )
+    fig.update_layout(
+        title="Time-Series Traffic Flow",
+        paper_bgcolor=config.THEME_COLORS["card_bg"],
+        plot_bgcolor=config.THEME_COLORS["card_bg"],
+        font=dict(color=config.THEME_COLORS["text_primary"]),
+        margin=dict(l=20, r=20, t=40, b=20),
+        height=300,
+    )
+    return fig
