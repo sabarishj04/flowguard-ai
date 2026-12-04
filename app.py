@@ -242,6 +242,7 @@ def _run_yolo_on_video(video_path: str, total_frames: int, source_type: str = "U
     total_frames = max(1, total_frames)
     sample_step = max(1, min(5, total_frames // 15))
     seen_ids: set[int] = set()
+    unique_vehicles: dict[int, str] = {}
     last_cats = {name: 0 for name in config.SUPPORTED_VEHICLE_CATEGORIES}
     last_count = 0
     idx = 0
@@ -260,9 +261,14 @@ def _run_yolo_on_video(video_path: str, total_frames: int, source_type: str = "U
             if emg:
                 st.warning(f"Emergency Vehicle Alert: {generate_emergency_priority_alert(emg)['proposed_action']}")
             for d in detections:
-                if d.get("vehicle_id") is not None:
-                    seen_ids.add(d["vehicle_id"])
-            last_cats = count_by_category(detections)
+                vid = d.get("vehicle_id")
+                if vid is not None:
+                    seen_ids.add(vid)
+                    unique_vehicles[vid] = d.get("class_name", "car")
+            last_cats = {name: 0 for name in config.SUPPORTED_VEHICLE_CATEGORIES}
+            for cls_name in unique_vehicles.values():
+                if cls_name in last_cats:
+                    last_cats[cls_name] += 1
             last_count = count_vehicles(detections)
             annotated = draw_detection_boxes(frame, detections)
             annotated_rgb = cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB)
