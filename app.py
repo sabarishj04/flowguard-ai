@@ -219,6 +219,83 @@ def render_overview():
         st.plotly_chart(build_category_chart(data["vehicle_categories"]), use_container_width=True)
 
 
+def _run_yolo_on_video(video_path: str, total_frames: int, source_type: str = "UPLOADED"):
+    """Run multi-frame YOLO + tracking + report generation on any local video path."""
+    model = get_cached_yolo_model()
+    if model is None:
+        st.error("YOLO model unavailable. Ensure `ultralytics` is installed.")
+        return
+
+    cap = open_video(video_path)
+    tracker = initialize_tracker()
+    frame_placeholder = st.empty()
+    progress = st.progress(0, text="Analysing video frames...")
+
+    total_frames = max(1, total_frames)
+    sample_step = max(1, min(5, total_frames // 15))
+    seen_ids: set[int] = set()
+    last_cats = {name: 0 for name in config.SUPPORTED_VEHICLE_CATEGORIES}
+    last_count = 0
+    idx = 0
+    processed_count = 0
+
+    while True:
+        ret, frame = read_frame(cap)
+        if not ret or frame is None or processed_count >= 45:
+            break
+        if idx % sample_step == 0:
+            detections = detect_vehicles(frame, model, conf_threshold=0.20)
+            detections, _ = track_detections(detections, frame, tracker)
+            for d in detections:
+                if d.get("vehicle_id") is not None:
+                    seen_ids.add(d["vehicle_id"])
+            last_cats = count_by_category(detections)
+            last_count = count_vehicles(detections)
+            annotated = draw_detection_boxes(frame, detections)
+            annotated_rgb = cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB)
+            frame_placeholder.image(
+                annotated_rgb,
+                caption=f"Frame {idx} — {last_count} vehicles detected (Slow-Mo Accuracy Mode)",
+                use_container_width=True,
+            )
+            progress.progress(min(1.0, (idx + 1) / total_frames), text=f"Analysing frame {idx}/{total_frames}")
+            processed_count += 1
+            time.sleep(0.15)
+        idx += 1
+
+    release_video(cap)
+    progress.empty()
+    final_count = len(seen_ids) if seen_ids else last_count
+    st.session_state["latest_snapshot"] = generate_traffic_summary(
+        total_count=final_count,
+        categories=last_cats,
+        source_type=source_type,
+    )
+    st.success(f"Running video analysis complete: {final_count} unique tracked vehicles. Dashboard updated.")
+
+    snap = st.session_state["latest_snapshot"]
+    dec = generate_final_decision(snap)["final_recommendation"]
+    report_md = (
+        f"# FlowGuard AI - Traffic Analysis Report\n\n"
+        f"- **Junction:** {snap['junction_id']}\n"
+        f"- **Source:** {snap['source_type']}\n"
+        f"- **Timestamp:** {snap['timestamp']}\n"
+        f"- **Total Unique Vehicles:** {snap['total_vehicle_count']}\n"
+        f"- **Congestion Level:** {snap['congestion_level']}\n"
+        f"- **Vehicle Categories:** {snap['vehicle_categories']}\n"
+        f"- **Proposed Action:** {dec['proposed_action']}\n"
+        f"- **Safety Status:** {dec['safety_status']}\n"
+    )
+    with st.expander("View Generated Analysis Report", expanded=True):
+        st.markdown(report_md)
+    st.download_button(
+        "Download Analysis Report (.md)",
+        data=report_md,
+        file_name="flowguard_traffic_report.md",
+        mime="text/markdown",
+    )
+
+
 def render_junction_monitoring():
     st.header("Junction Monitoring & Video Input")
     col_a, col_b = st.columns(2)
@@ -266,9 +343,14 @@ def render_junction_monitoring():
 
     with col_b:
         sample_path = config.ASSETS_DIR / "sample_traffic.mp4"
-        if sample_path.exists() and st.button("Load Sample Traffic Video (1-Click Demo)"):
-            st.video(str(sample_path))
-            st.info("Sample video loaded. Upload an MP4/AVI/MOV below for custom YOLO detection.")
+        if sample_path.exists():
+            if st.button("Load Sample Traffic Video (1-Click Demo)"):
+                st.session_state["sample_loaded"] = True
+            if st.session_state.get("sample_loaded"):
+                st.video(str(sample_path))
+                if st.button("Run Vehicle Detection (YOLO) on Sample Video"):
+                    meta_s = get_video_metadata(sample_path)
+                    _run_yolo_on_video(str(sample_path), meta_s.get("frame_count", 300), source_type="DEMO_VIDEO")
 
     uploaded = st.file_uploader("Upload Traffic Video (MP4, AVI, MOV)", type=["mp4", "avi", "mov"])
     if uploaded is not None:
@@ -286,81 +368,10 @@ def render_junction_monitoring():
         st.video(uploaded)
 
         if st.button("Run Vehicle Detection (YOLO)"):
-            model = get_cached_yolo_model()
-            if model is None:
-                st.error("YOLO model unavailable. Ensure `ultralytics` is installed.")
-                return
             video_path = None
             try:
                 video_path = load_uploaded_video(uploaded)
-                cap = open_video(video_path)
-                tracker = initialize_tracker()
-                frame_placeholder = st.empty()
-                progress = st.progress(0, text="Analysing video frames...")
-
-                total_frames = max(1, meta.get("frame_count", 30))
-                sample_step = max(1, min(5, total_frames // 15))
-                seen_ids: set[int] = set()
-                last_cats = {name: 0 for name in config.SUPPORTED_VEHICLE_CATEGORIES}
-                last_count = 0
-                idx = 0
-                processed_count = 0
-
-                while True:
-                    ret, frame = read_frame(cap)
-                    if not ret or frame is None or processed_count >= 45:
-                        break
-                    if idx % sample_step == 0:
-                        detections = detect_vehicles(frame, model, conf_threshold=0.25)
-                        detections, _ = track_detections(detections, frame, tracker)
-                        for d in detections:
-                            if d.get("vehicle_id") is not None:
-                                seen_ids.add(d["vehicle_id"])
-                        last_cats = count_by_category(detections)
-                        last_count = count_vehicles(detections)
-                        annotated = draw_detection_boxes(frame, detections)
-                        annotated_rgb = cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB)
-                        frame_placeholder.image(
-                            annotated_rgb,
-                            caption=f"Frame {idx} — {last_count} vehicles detected (Slow-Mo Accuracy Mode)",
-                            use_container_width=True,
-                        )
-                        progress.progress(min(1.0, (idx + 1) / total_frames), text=f"Analysing frame {idx}/{total_frames}")
-                        processed_count += 1
-                        time.sleep(0.15)
-                    idx += 1
-
-                release_video(cap)
-                progress.empty()
-                final_count = len(seen_ids) if seen_ids else last_count
-                st.session_state["latest_snapshot"] = generate_traffic_summary(
-                    total_count=final_count,
-                    categories=last_cats,
-                    source_type="UPLOADED",
-                )
-                st.success(f"Running video analysis complete: {final_count} unique tracked vehicles. Dashboard updated.")
-
-                snap = st.session_state["latest_snapshot"]
-                dec = generate_final_decision(snap)["final_recommendation"]
-                report_md = (
-                    f"# FlowGuard AI - Traffic Analysis Report\n\n"
-                    f"- **Junction:** {snap['junction_id']}\n"
-                    f"- **Source:** {snap['source_type']}\n"
-                    f"- **Timestamp:** {snap['timestamp']}\n"
-                    f"- **Total Unique Vehicles:** {snap['total_vehicle_count']}\n"
-                    f"- **Congestion Level:** {snap['congestion_level']}\n"
-                    f"- **Vehicle Categories:** {snap['vehicle_categories']}\n"
-                    f"- **Proposed Action:** {dec['proposed_action']}\n"
-                    f"- **Safety Status:** {dec['safety_status']}\n"
-                )
-                with st.expander("View Generated Analysis Report", expanded=True):
-                    st.markdown(report_md)
-                st.download_button(
-                    "Download Analysis Report (.md)",
-                    data=report_md,
-                    file_name="flowguard_traffic_report.md",
-                    mime="text/markdown",
-                )
+                _run_yolo_on_video(video_path, meta.get("frame_count", 30), source_type="UPLOADED")
             except Exception as exc:
                 st.error(f"Video processing failed safely: {exc}")
             finally:
