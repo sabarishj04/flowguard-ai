@@ -54,6 +54,8 @@ st.markdown(
             border-radius: 12px;
             padding: 14px 16px;
         }}
+        [data-testid="stMetricValue"] {{ font-size: 1.5rem !important; }}
+        [data-testid="stMetricLabel"] {{ font-size: 0.9rem !important; }}
         .demo-badge {{
             background-color: {config.THEME_COLORS["panel_alt"]};
             color: {config.THEME_COLORS["accent_cyan"]};
@@ -173,22 +175,42 @@ def render_overview():
     active_alerts = 1 if data["congestion_level"] in ("HIGH", "CRITICAL") else 0
     critical_inc = sum(1 for i in st.session_state["incidents"] if i["status"] == "ACTIVE" and i["severity"] == "CRITICAL")
 
-    c1, c2, c3, c4, c5, c6 = st.columns(6)
-    c1.metric("Active Junctions", "1 (MVP)")
-    c2.metric("Total Vehicles", data["total_vehicle_count"])
-    c3.metric("Avg Density", f"{avg_density:.2f}")
-    c4.metric("Congestion Alerts", active_alerts)
-    c5.metric("Critical Incidents", critical_inc)
-    c6.metric("System Health", "ONLINE")
+    row1 = st.columns(3)
+    with row1[0]: st.metric("Active Junctions", "1 (MVP)")
+    with row1[1]: st.metric("Total Vehicles", data["total_vehicle_count"])
+    with row1[2]: st.metric("Avg Density", f"{avg_density:.2f}")
 
-    st.subheader("Junction Status Map (Prototype Layout)")
-    junction_statuses = {
-        "JUNCTION_01": data["congestion_level"],
-        "JUNCTION_02": "MODERATE",
-        "JUNCTION_03": "LOW",
-    }
-    st.plotly_chart(build_traffic_map(junction_statuses), use_container_width=True)
-    st.plotly_chart(build_category_chart(data["vehicle_categories"]), use_container_width=True)
+    row2 = st.columns(3)
+    with row2[0]: st.metric("Congestion Alerts", active_alerts)
+    with row2[1]: st.metric("Critical Incidents", critical_inc)
+    with row2[2]: st.metric("System Health", "ONLINE")
+
+    st.write("")
+    map_col, chart_col = st.columns([2, 1])
+    with map_col:
+        st.subheader("Junction Status Map (Electronic City)")
+        junction_statuses = {
+            "JUNCTION_01": data["congestion_level"],
+            "JUNCTION_02": "MODERATE",
+            "JUNCTION_03": "LOW",
+        }
+        st.plotly_chart(
+            build_traffic_map(junction_statuses, total_vehicles=data["total_vehicle_count"]),
+            use_container_width=True,
+        )
+    with chart_col:
+        st.subheader("Status Legend & Mix")
+        st.markdown(
+            f"""
+            <div style="background:{config.THEME_COLORS['card_bg']};border:1px solid {config.THEME_COLORS['border_line']};border-radius:10px;padding:10px 14px;margin-bottom:10px;font-size:0.85rem;">
+                <span style="color:{config.THEME_COLORS['status_normal']};">●</span> <b>Normal Flow (LOW)</b> &nbsp;|&nbsp;
+                <span style="color:{config.THEME_COLORS['status_warning']};">●</span> <b>Moderate</b> &nbsp;|&nbsp;
+                <span style="color:{config.THEME_COLORS['status_critical']};">●</span> <b>High / Critical</b>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        st.plotly_chart(build_category_chart(data["vehicle_categories"]), use_container_width=True)
 
 
 def render_junction_monitoring():

@@ -46,8 +46,8 @@ def build_lane_density_chart(lane_stats: dict) -> go.Figure:
     return fig
 
 
-def build_traffic_map(junction_statuses: dict[str, str]) -> go.Figure:
-    """Create an interactive dark-themed scatter map of monitored junctions."""
+def build_traffic_map(junction_statuses: dict[str, str], total_vehicles: int = 0) -> go.Figure:
+    """Create an interactive dark-themed scatter map zoomed into Electronic City, Bengaluru."""
     color_map = {
         "LOW": config.THEME_COLORS["status_normal"],
         "MODERATE": config.THEME_COLORS["status_warning"],
@@ -57,9 +57,10 @@ def build_traffic_map(junction_statuses: dict[str, str]) -> go.Figure:
     lats, lons, texts, colors = [], [], [], []
     for jid, info in config.JUNCTION_LOCATIONS.items():
         status = junction_statuses.get(jid, "LOW")
+        veh = total_vehicles if jid == "JUNCTION_01" else ("14 (Demo)" if jid == "JUNCTION_02" else "8 (Demo)")
         lats.append(info["lat"])
         lons.append(info["lon"])
-        texts.append(f"{info['name']}<br>Status: {status}")
+        texts.append(f"<b>{info['name']}</b><br>Status: {status}<br>Vehicles: {veh}<br>Signal: Advisory Mode")
         colors.append(color_map.get(status, config.THEME_COLORS["accent_cyan"]))
 
     fig = go.Figure(
@@ -76,11 +77,11 @@ def build_traffic_map(junction_statuses: dict[str, str]) -> go.Figure:
     )
     fig.update_layout(
         map_style="carto-darkmatter",
-        map=dict(center=dict(lat=12.973, lon=77.599), zoom=13),
+        map=dict(center=dict(lat=12.8456, lon=77.6603), zoom=14.5),
         paper_bgcolor=config.THEME_COLORS["card_bg"],
         font=dict(color=config.THEME_COLORS["text_primary"]),
         margin=dict(l=0, r=0, t=10, b=0),
-        height=320,
+        height=350,
     )
     return fig
 
