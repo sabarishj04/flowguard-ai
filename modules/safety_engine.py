@@ -61,9 +61,16 @@ def validate_recommendation(recommendation: dict, safety_rules: dict | None = No
 
     # 5. Human approval requirement
     rules_checked.append("HUMAN_APPROVAL_REQUIRED")
+    if rules.get("REQUIRE_HUMAN_APPROVAL", True):
+        return {
+            "decision": "SAFETY_PASSED_PENDING_HUMAN",
+            "reason": "Safety constraints passed; awaiting human operator approval.",
+            "rules_checked": rules_checked,
+            "timestamp": now_iso,
+        }
     return {
         "decision": "APPROVED",
-        "reason": "All deterministic safety constraints satisfied (requires human approval).",
+        "reason": "All deterministic safety constraints satisfied.",
         "rules_checked": rules_checked,
         "timestamp": now_iso,
     }

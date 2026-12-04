@@ -16,7 +16,7 @@ def test_counting_and_categories():
     ]
     assert count_vehicles(detections) == 3
     cats = count_by_category(detections)
-    assert cats == {"car": 2, "motorcycle": 0, "bus": 1, "truck": 0}
+    assert cats == {"car": 2, "bus": 1, "truck": 0, "motorcycle": 0, "auto-rickshaw": 0}
 
 
 def test_lane_counting_empty_config_returns_empty():

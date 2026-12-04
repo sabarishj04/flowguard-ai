@@ -37,5 +37,8 @@ def predict_congestion(current_traffic: dict, historical_data: list[dict]) -> di
     return {
         "trend": trend,
         "predicted_level": predicted_level,
+        "prediction_5min": predicted_level,
+        "prediction_10min": "HIGH" if trend == "RISING" and predicted_level == "MODERATE" else predicted_level,
+        "confidence": 0.65 if len(history) >= 3 else 0.40,
         "confidence_note": "Rule-based heuristic over recent snapshots; not a trained ML model.",
     }

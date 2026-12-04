@@ -22,7 +22,16 @@ VEHICLE_CLASS_MAP = {
     5: "bus",
     7: "truck",
 }
+SUPPORTED_VEHICLE_CATEGORIES = ("car", "bus", "truck", "motorcycle", "auto-rickshaw")
 DEFAULT_REGION_AREA = 50.0  # Prototype area unit for density calculation
+DEFAULT_SIGNAL_GREEN_SEC = 40
+
+# Prototype Junction Coordinates for Command Centre Map (Demo Layout)
+JUNCTION_LOCATIONS = {
+    "JUNCTION_01": {"name": "Junction 01 (Main)", "lat": 12.9716, "lon": 77.5946},
+    "JUNCTION_02": {"name": "Junction 02 (North)", "lat": 12.9780, "lon": 77.5990},
+    "JUNCTION_03": {"name": "Junction 03 (East)", "lat": 12.9700, "lon": 77.6050},
+}
 
 # Prototype Thresholds (Require calibration for real-world deployment)
 CONGESTION_THRESHOLDS = {

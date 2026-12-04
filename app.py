@@ -1,5 +1,5 @@
 """
-FlowGuard AI - Streamlit Command Centre Dashboard (Phase 3 Foundation)
+FlowGuard AI - Intelligent Traffic Management Command Centre
 """
 
 import os
@@ -11,10 +11,16 @@ from modules.video_processor import open_video, read_frame, release_video
 from modules.vehicle_detection import load_detection_model, detect_vehicles, draw_detection_boxes
 from modules.vehicle_tracking import initialize_tracker, track_detections
 from modules.vehicle_counting import count_vehicles, count_by_category
-from modules.traffic_analytics import generate_traffic_summary
+from modules.traffic_analytics import generate_traffic_summary, calculate_traffic_density
 from modules.agent_orchestrator import generate_final_decision
 from database.db import log_decision, fetch_decision_history
-from utils.visualisation import build_category_chart, build_lane_density_chart
+from utils.visualisation import (
+    build_category_chart,
+    build_lane_density_chart,
+    build_traffic_map,
+    build_trend_chart,
+    build_congestion_heatmap,
+)
 
 st.set_page_config(
     page_title="FlowGuard AI | Traffic Command Centre",
@@ -23,19 +29,12 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-# Dark-navy command centre styling
 st.markdown(
     f"""
     <style>
         .stApp {{
             background-color: {config.THEME_COLORS["background"]};
             color: {config.THEME_COLORS["text_primary"]};
-        }}
-        .metric-card {{
-            background-color: {config.THEME_COLORS["card_bg"]};
-            border: 1px solid {config.THEME_COLORS["border_line"]};
-            border-radius: 13px;
-            padding: 16px;
         }}
         .demo-badge {{
             background-color: {config.THEME_COLORS["panel_alt"]};
@@ -51,11 +50,16 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# Simulated demo data (explicitly labelled in UI)
 SIMULATED_DEMO_DATA = {
     "junction_id": config.DEFAULT_JUNCTION_ID,
     "total_vehicle_count": 24,
-    "vehicle_categories": {"car": 16, "motorcycle": 5, "bus": 2, "truck": 1},
+    "vehicle_categories": {
+        "car": 14,
+        "bus": 2,
+        "truck": 1,
+        "motorcycle": 5,
+        "auto-rickshaw": 2,
+    },
     "lane_statistics": {
         "North": {"count": 10, "density": 0.45, "congestion": "HIGH"},
         "South": {"count": 6, "density": 0.25, "congestion": "MODERATE"},
@@ -63,14 +67,37 @@ SIMULATED_DEMO_DATA = {
         "West": {"count": 4, "density": 0.15, "congestion": "LOW"},
     },
     "congestion_level": "HIGH",
-    "agents": [
-        {"name": "Traffic Agent", "status": "STANDBY (DEMO)", "summary": "North lane load elevated (0.45)."},
-        {"name": "Incident Agent", "status": "STANDBY (DEMO)", "summary": "No anomalies detected."},
-        {"name": "Prediction Agent", "status": "STANDBY (DEMO)", "summary": "Short-term build-up expected on Northbound."},
-        {"name": "Coordination Agent", "status": "STANDBY (DEMO)", "summary": "Proposes +10s simulated green for North."},
-        {"name": "Safety Agent", "status": "APPROVED (DEMO)", "summary": "Within [15s, 90s] bounds; pedestrian phase safe."},
+    "history": [
+        {"total_vehicle_count": 16},
+        {"total_vehicle_count": 19},
+        {"total_vehicle_count": 22},
     ],
 }
+
+if "incidents" not in st.session_state:
+    st.session_state["incidents"] = [
+        {
+            "id": "INC-001",
+            "type": "Possible Queue Spike (Simulated)",
+            "severity": "MODERATE",
+            "junction": "JUNCTION_01",
+            "timestamp": "2026-12-04 14:20:00",
+            "confidence": 0.68,
+            "status": "ACTIVE",
+        }
+    ]
+
+
+def _get_active_data() -> tuple[dict, bool]:
+    snapshot = st.session_state.get("latest_snapshot")
+    if snapshot:
+        return snapshot, True
+    return SIMULATED_DEMO_DATA, False
+
+
+def _get_active_decision() -> tuple[dict, bool]:
+    data, is_real = _get_active_data()
+    return generate_final_decision(data), is_real
 
 
 def render_sidebar() -> str:
@@ -90,38 +117,55 @@ def render_sidebar() -> str:
         ],
     )
     st.sidebar.divider()
-    st.sidebar.info("Mode: **MVP Foundation**\n\nYOLO detection & live agents will be enabled in the next phase.")
+    st.sidebar.caption("Advisory & Simulation Only — No real-world traffic signal control.")
     return page
 
 
 def render_overview():
-    st.header("Overview")
-    snapshot = st.session_state.get("latest_snapshot")
-    if snapshot:
-        st.markdown('<span class="demo-badge">UPLOADED VIDEO DATA</span>', unsafe_allow_html=True)
-        data = snapshot
-    else:
-        st.markdown('<span class="demo-badge">SIMULATED DEMO DATA</span>', unsafe_allow_html=True)
-        data = SIMULATED_DEMO_DATA
+    st.header("Command Centre Overview")
+    data, is_real = _get_active_data()
+    badge = "UPLOADED VIDEO DATA" if is_real else "SIMULATED DEMO DATA"
+    st.markdown(f'<span class="demo-badge">{badge}</span>', unsafe_allow_html=True)
     st.write("")
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Junction", data["junction_id"])
+
+    avg_density = calculate_traffic_density(data["total_vehicle_count"])
+    active_alerts = 1 if data["congestion_level"] in ("HIGH", "CRITICAL") else 0
+    critical_inc = sum(1 for i in st.session_state["incidents"] if i["status"] == "ACTIVE" and i["severity"] == "CRITICAL")
+
+    c1, c2, c3, c4, c5, c6 = st.columns(6)
+    c1.metric("Active Junctions", "1 (MVP)")
     c2.metric("Total Vehicles", data["total_vehicle_count"])
-    c3.metric("Congestion Status", data["congestion_level"])
-    c4.metric("Safety Validation", "PENDING" if snapshot else "APPROVED (DEMO)")
+    c3.metric("Avg Density", f"{avg_density:.2f}")
+    c4.metric("Congestion Alerts", active_alerts)
+    c5.metric("Critical Incidents", critical_inc)
+    c6.metric("System Health", "ONLINE")
+
+    st.subheader("Junction Status Map (Prototype Layout)")
+    junction_statuses = {
+        "JUNCTION_01": data["congestion_level"],
+        "JUNCTION_02": "MODERATE",
+        "JUNCTION_03": "LOW",
+    }
+    st.plotly_chart(build_traffic_map(junction_statuses), use_container_width=True)
+    st.plotly_chart(build_category_chart(data["vehicle_categories"]), use_container_width=True)
 
 
 def render_junction_monitoring():
     st.header("Junction Monitoring & Video Input")
-    sample_path = config.ASSETS_DIR / "sample_traffic.mp4"
-    if sample_path.exists() and st.button("Load Sample Traffic Video (1-Click Demo)"):
-        st.video(str(sample_path))
-        st.info("Sample video loaded. Upload your own MP4/AVI/MOV below for custom YOLO detection.")
+    col_a, col_b = st.columns(2)
+    with col_a:
+        rtsp_url = st.text_input("Authorised CCTV / RTSP Stream URL (Optional)", placeholder="rtsp://...")
+        if rtsp_url:
+            st.warning("RTSP stream validation is in safe-fallback mode; upload a video clip for frame-by-frame YOLO.")
+        st.caption("Camera Status: **Standby (Upload or 1-Click Sample)**")
 
-    uploaded = st.file_uploader(
-        "Upload Traffic Video (MP4, AVI, MOV)",
-        type=["mp4", "avi", "mov"],
-    )
+    with col_b:
+        sample_path = config.ASSETS_DIR / "sample_traffic.mp4"
+        if sample_path.exists() and st.button("Load Sample Traffic Video (1-Click Demo)"):
+            st.video(str(sample_path))
+            st.info("Sample video loaded. Upload an MP4/AVI/MOV below for custom YOLO detection.")
+
+    uploaded = st.file_uploader("Upload Traffic Video (MP4, AVI, MOV)", type=["mp4", "avi", "mov"])
     if uploaded is not None:
         is_valid, msg = validate_video(uploaded)
         if not is_valid:
@@ -139,7 +183,7 @@ def render_junction_monitoring():
         if st.button("Run Vehicle Detection (YOLO)"):
             model = load_detection_model()
             if model is None:
-                st.error("YOLO model unavailable. Ensure `ultralytics` is installed (`pip install ultralytics`).")
+                st.error("YOLO model unavailable. Ensure `ultralytics` is installed.")
                 return
             video_path = load_uploaded_video(uploaded)
             try:
@@ -154,7 +198,7 @@ def render_junction_monitoring():
                 detections, _ = track_detections(detections, frame, tracker)
                 annotated = draw_detection_boxes(frame, detections)
                 annotated_rgb = cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB)
-                st.image(annotated_rgb, caption=f"Detected {len(detections)} vehicles (sample frame)", use_container_width=True)
+                st.image(annotated_rgb, caption=f"Detected {len(detections)} vehicles", use_container_width=True)
 
                 total = count_vehicles(detections)
                 cats = count_by_category(detections)
@@ -163,7 +207,7 @@ def render_junction_monitoring():
                     categories=cats,
                     source_type="UPLOADED",
                 )
-                st.success(f"Detection complete: {total} vehicles found. Overview & Analytics updated.")
+                st.success(f"Detection complete: {total} vehicles found. Dashboard updated.")
             finally:
                 if os.path.exists(video_path):
                     os.remove(video_path)
@@ -171,13 +215,9 @@ def render_junction_monitoring():
 
 def render_vehicle_analytics():
     st.header("Vehicle Analytics")
-    snapshot = st.session_state.get("latest_snapshot")
-    if snapshot:
-        st.markdown('<span class="demo-badge">UPLOADED VIDEO DATA</span>', unsafe_allow_html=True)
-        data = snapshot
-    else:
-        st.markdown('<span class="demo-badge">SIMULATED DEMO DATA</span>', unsafe_allow_html=True)
-        data = SIMULATED_DEMO_DATA
+    data, is_real = _get_active_data()
+    badge = "UPLOADED VIDEO DATA" if is_real else "SIMULATED DEMO DATA"
+    st.markdown(f'<span class="demo-badge">{badge}</span>', unsafe_allow_html=True)
     c1, c2 = st.columns(2)
     with c1:
         st.plotly_chart(build_category_chart(data["vehicle_categories"]), use_container_width=True)
@@ -188,35 +228,41 @@ def render_vehicle_analytics():
             st.info("Lane-wise counts are not shown because lane regions have not been configured.")
 
 
-def _get_active_decision() -> tuple[dict, bool]:
-    snapshot = st.session_state.get("latest_snapshot")
-    is_real = snapshot is not None
-    data = snapshot if is_real else SIMULATED_DEMO_DATA
-    return generate_final_decision(data), is_real
-
-
 def render_congestion_prediction():
     st.header("Congestion Prediction")
     decision, is_real = _get_active_decision()
+    data, _ = _get_active_data()
     badge = "UPLOADED VIDEO DATA" if is_real else "SIMULATED DEMO DATA"
     st.markdown(f'<span class="demo-badge">{badge}</span>', unsafe_allow_html=True)
+
     pred_agent = next((a for a in decision["agent_results"] if a["agent_name"] == "PredictionAgent"), None)
-    if pred_agent:
-        for finding in pred_agent["findings"]:
-            st.info(finding)
+    ev = pred_agent["evidence"] if pred_agent else {}
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Current Level", data["congestion_level"])
+    c2.metric("5-Min Prediction", ev.get("prediction_5min", data["congestion_level"]))
+    c3.metric("10-Min Prediction", ev.get("prediction_10min", data["congestion_level"]))
+    c4.metric("Heuristic Confidence", f"{int(ev.get('confidence', 0.4) * 100)}%")
+    st.caption(ev.get("confidence_note", "Rule-based heuristic; not a trained ML model."))
+
+    counts = [h["total_vehicle_count"] for h in data.get("history", [])] + [data["total_vehicle_count"]]
+    st.plotly_chart(build_trend_chart(counts), use_container_width=True)
+    if data.get("lane_statistics"):
+        st.plotly_chart(build_congestion_heatmap(data["lane_statistics"]), use_container_width=True)
 
 
 def render_incident_alerts():
     st.header("Incident Alerts")
-    decision, is_real = _get_active_decision()
-    badge = "UPLOADED VIDEO DATA" if is_real else "SIMULATED DEMO DATA"
-    st.markdown(f'<span class="demo-badge">{badge}</span>', unsafe_allow_html=True)
-    inc_agent = next((a for a in decision["agent_results"] if a["agent_name"] == "IncidentAgent"), None)
-    if inc_agent:
-        if inc_agent["status"] == "ALERT":
-            st.warning(inc_agent["findings"][0])
-        else:
-            st.success(inc_agent["findings"][0])
+    st.markdown('<span class="demo-badge">SIMULATED / ANOMALY LOG</span>', unsafe_allow_html=True)
+    for idx, inc in enumerate(st.session_state["incidents"]):
+        with st.expander(f"[{inc['severity']}] {inc['type']} — {inc['status']}", expanded=True):
+            st.write(f"**Junction:** {inc['junction']} | **Timestamp:** {inc['timestamp']} | **Confidence:** {inc['confidence']}")
+            col1, col2 = st.columns(2)
+            if col1.button("Acknowledge", key=f"ack_{idx}"):
+                st.session_state["incidents"][idx]["status"] = "ACKNOWLEDGED"
+                st.rerun()
+            if col2.button("Resolve", key=f"res_{idx}"):
+                st.session_state["incidents"][idx]["status"] = "RESOLVED"
+                st.rerun()
 
 
 def render_agent_activity():
@@ -228,6 +274,7 @@ def render_agent_activity():
         with st.expander(f"{ag['agent_name']} — {ag['status']}", expanded=True):
             for f in ag["findings"]:
                 st.write(f"- {f}")
+            st.json(ag["evidence"])
 
 
 def render_recommendations():
@@ -235,10 +282,17 @@ def render_recommendations():
     decision, is_real = _get_active_decision()
     badge = "UPLOADED VIDEO DATA" if is_real else "SIMULATED DEMO DATA"
     st.markdown(f'<span class="demo-badge">{badge}</span>', unsafe_allow_html=True)
+
     rec = decision["final_recommendation"]
-    st.info(f"**Proposed Action:** {rec['proposed_action']}")
-    st.write(f"**Reason:** {rec['reason']}")
-    st.write(f"**Safety Status:** `{rec['safety_status']}` (Requires Human Approval: `{rec['requires_human_approval']}`)")
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Current Green Timing", f"{rec.get('current_timing_sec', 40)}s")
+    c2.metric("Proposed Green Timing", f"{rec.get('proposed_timing_sec', 40)}s")
+    c3.metric("Confidence Score", f"{int(rec.get('confidence_score', 0.7) * 100)}%")
+
+    st.info(f"**Proposed Action (Simulated Only):** {rec['proposed_action']}")
+    st.write(f"**Explanation:** {rec['reason']}")
+    st.write(f"**Safety Validation:** `{rec['safety_status']}` | **Requires Human Approval:** `{rec['requires_human_approval']}`")
+
     col1, col2 = st.columns(2)
     if col1.button("Approve Recommendation (Simulated)"):
         log_decision(rec, "APPROVED_BY_OPERATOR")

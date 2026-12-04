@@ -27,7 +27,7 @@ def test_orchestrator_returns_all_five_agents_and_recommendation():
         for key in ("agent_name", "status", "findings", "recommendations", "evidence", "timestamp"):
             assert key in ag
     rec = out["final_recommendation"]
-    assert rec["safety_status"] == "APPROVED"
+    assert rec["safety_status"] == "SAFETY_PASSED_PENDING_HUMAN"
     assert rec["requires_human_approval"] is True
 
 

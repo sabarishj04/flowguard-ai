@@ -14,8 +14,8 @@ def count_vehicles(detections: list[dict]) -> int:
 
 
 def count_by_category(detections: list[dict]) -> dict[str, int]:
-    """Count detected vehicles by supported category (car, motorcycle, bus, truck)."""
-    counts = {name: 0 for name in config.VEHICLE_CLASS_MAP.values()}
+    """Count detected vehicles by supported category (car, bus, truck, motorcycle, auto-rickshaw)."""
+    counts = {name: 0 for name in config.SUPPORTED_VEHICLE_CATEGORIES}
     for det in detections:
         cls_name = det.get("class_name")
         if cls_name in counts:
