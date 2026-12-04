@@ -12,6 +12,7 @@ from modules.vehicle_detection import load_detection_model, detect_vehicles, dra
 from modules.vehicle_counting import count_vehicles, count_by_category
 from modules.traffic_analytics import generate_traffic_summary
 from modules.agent_orchestrator import generate_final_decision
+from database.db import log_decision, fetch_decision_history
 from utils.visualisation import build_category_chart, build_lane_density_chart
 
 st.set_page_config(
@@ -84,6 +85,7 @@ def render_sidebar() -> str:
             "Incident Alerts",
             "Multi-Agent Activity",
             "Traffic Recommendations",
+            "Decision History",
         ],
     )
     st.sidebar.divider()
@@ -231,9 +233,20 @@ def render_recommendations():
     st.write(f"**Safety Status:** `{rec['safety_status']}` (Requires Human Approval: `{rec['requires_human_approval']}`)")
     col1, col2 = st.columns(2)
     if col1.button("Approve Recommendation (Simulated)"):
-        st.success("Recommendation approved and logged (simulated).")
+        log_decision(rec, "APPROVED_BY_OPERATOR")
+        st.success("Recommendation approved and logged to Decision History.")
     if col2.button("Reject Recommendation (Simulated)"):
-        st.error("Recommendation rejected.")
+        log_decision(rec, "REJECTED_BY_OPERATOR")
+        st.error("Recommendation rejected and logged to Decision History.")
+
+
+def render_decision_history():
+    st.header("Decision History")
+    rows = fetch_decision_history(limit=50)
+    if not rows:
+        st.info("No operator decisions logged yet. Approve or reject a recommendation to record it here.")
+    else:
+        st.dataframe(rows, use_container_width=True)
 
 
 def main():
@@ -252,6 +265,8 @@ def main():
         render_agent_activity()
     elif page == "Traffic Recommendations":
         render_recommendations()
+    elif page == "Decision History":
+        render_decision_history()
 
 
 if __name__ == "__main__":
